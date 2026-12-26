@@ -7,6 +7,21 @@ interface BypassOptions {
   js: boolean;
 }
 
+interface AntiRiskConfig {
+  enabled: boolean;
+  minIntervalMs: number;
+  maxJitterMs: number;
+  globalMinIntervalMs: number;
+  maxPerMinutePerPeer: number;
+  maxPerMinuteGlobal: number;
+  duplicateWindowMs: number;
+  duplicateCooldownMs: number;
+  blockDuplicates: boolean;
+  circuitBreakerThreshold: number;
+  circuitBreakerCooldownMs: number;
+  maxQueueWaitMs: number;
+}
+
 interface NapCatConfig {
   fileLog: boolean;
   consoleLog: boolean;
@@ -17,4 +32,5 @@ interface NapCatConfig {
   o3HookMode: number;
   autoTimeSync: boolean;
   bypass?: BypassOptions;
+  antiRisk?: AntiRiskConfig;
 }
