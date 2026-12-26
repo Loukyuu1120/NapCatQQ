@@ -1,0 +1,159 @@
+name: Build Anti-Risk Docker Image
+
+on:
+  push:
+    branches:
+      - feat/latest-anti-risk
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Docker image tag (default: latest)'
+        required: false
+        default: 'latest'
+        type: string
+      qq_deb_url:
+        description: 'Optional override URL for LinuxQQ arm64 deb (leave empty to auto-fetch and sign latest)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: ghcr.io/loukyuu1120/napcat-anti-risk
+
+jobs:
+  build-shell:
+    name: Build NapCat.Shell
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+          run_install: false
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build NapCat.Shell
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          pnpm install --no-frozen-lockfile
+          pnpm --filter napcat-webui-frontend run build
+          pnpm run build:shell
+          pnpm --filter napcat-plugin-builtin run build
+          mv packages/napcat-shell/dist shell-dist
+          cd shell-dist
+          npm pkg delete devDependencies || true
+          npm install --omit=dev
+          rm -f ./package-lock.json
+          zip -qr ../NapCat.Shell.zip .
+
+      - name: Upload NapCat.Shell.zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NapCat.Shell
+          path: NapCat.Shell.zip
+
+  build-docker:
+    name: Build and Push ARM64 Docker Image
+    needs: [build-shell]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Download NapCat.Shell.zip
+        uses: actions/download-artifact@v4
+        with:
+          name: NapCat.Shell
+          path: .
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Download signed LinuxQQ arm64 deb
+        env:
+          OVERRIDE_URL: ${{ inputs.qq_deb_url }}
+        run: |
+          set -euo pipefail
+          if [ -n "${OVERRIDE_URL}" ]; then
+            QQ_URL="${OVERRIDE_URL}"
+            echo "Using override LinuxQQ URL"
+          else
+            QQ_URL="$(node --input-type=module -e '
+              const CONFIG = "https://qq-web.cdn-go.cn/im.qq.com_new/latest/rainbow/pcConfig.json";
+              const GET_SIGN = "https://im.qq.com/http2rpc/gotrpc/noauth/trpc.qqntv2.urlsign.UrlSign/GetSign";
+              const cfgRes = await fetch(`${CONFIG}?t=${Date.now()}`, { signal: AbortSignal.timeout(15000) });
+              if (!cfgRes.ok) throw new Error(`pcConfig HTTP ${cfgRes.status}`);
+              const cfg = await cfgRes.json();
+              const rawUrl = cfg?.Linux?.armDownloadUrl?.deb;
+              if (!rawUrl) throw new Error("Missing Linux.armDownloadUrl.deb in pcConfig.json");
+              const target = new URL(rawUrl);
+              target.search = "";
+              target.hash = "";
+              const signRes = await fetch(GET_SIGN, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "x-oidb": JSON.stringify({ uint32_command: "0x9b8e", uint32_service_type: 1 }),
+                },
+                body: JSON.stringify({ url: target.href }),
+                signal: AbortSignal.timeout(15000),
+              });
+              if (!signRes.ok) throw new Error(`GetSign HTTP ${signRes.status}`);
+              const signData = await signRes.json();
+              if (signData?.retcode !== 0 || !signData?.data?.url) {
+                throw new Error(`GetSign failed: retcode=${signData?.retcode} ${signData?.message || ""}`);
+              }
+              process.stdout.write(signData.data.url);
+            ')"
+          fi
+          curl --retry 3 --connect-timeout 30 --max-time 600 -fL -o linuxqq.deb "${QQ_URL}"
+          ls -lh linuxqq.deb
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ inputs.tag || 'latest' }}
+            ${{ env.IMAGE_NAME }}:arm64-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=NapCat-AntiRisk-ARM64
