@@ -263,10 +263,11 @@ export class NapCatCore {
     };
 
     msgListener.onKickedOffLine = (Info: KickedOffLineInfo) => {
-      // 下线通知
+      // 下线通知：立即全局暂停出站发送，避免被踢后继续发包加剧风控
       const tips = `[KickedOffLine] [${Info.tipsTitle}] ${Info.tipsDesc}`;
       this.context.logger.logError(tips);
       this.selfInfo.online = false;
+      this.antiRiskGuard.pauseAll('被踢下线');
       this.event.emit('KickedOffLine', tips);
     };
     msgListener.onRecvMsg = (msgs) => {
@@ -291,12 +292,14 @@ export class NapCatCore {
         // 仅在 在线 -> 离线 的跳变上广播一次，供上层复用下线恢复链路。
         const wasOnline = this.selfInfo.online === true;
         this.selfInfo.online = false;
+        this.antiRiskGuard.pauseAll('账号静默离线');
         this.context.logger.log('账号状态变更为离线');
         if (wasOnline) {
           this.event.emit('SelfOffline', '[SelfOffline] 账号状态变更为离线（未收到 KickedOffLine 通知）');
         }
       } else {
         this.selfInfo.online = true;
+        this.antiRiskGuard.resumeAll();
       }
     };
     this.context.session.getProfileService().addKernelProfileListener(

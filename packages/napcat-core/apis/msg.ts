@@ -299,43 +299,47 @@ export class NTQQMsgApi {
   }
 
   async forwardMsg (srcPeer: Peer, destPeer: Peer, msgIds: string[]) {
-    return this.context.session.getMsgService().forwardMsg(msgIds, srcPeer, [destPeer], new Map());
+    return await this.core.antiRiskGuard.run(destPeer, '', async () => {
+      return await this.context.session.getMsgService().forwardMsg(msgIds, srcPeer, [destPeer], new Map());
+    });
   }
 
   async multiForwardMsg (srcPeer: Peer, destPeer: Peer, msgIds: string[]): Promise<RawMessage> {
-    const msgInfos = msgIds.map(id => {
-      return { msgId: id, senderShowName: this.core.selfInfo.nick };
+    return await this.core.antiRiskGuard.run(destPeer, '', async () => {
+      const msgInfos = msgIds.map(id => {
+        return { msgId: id, senderShowName: this.core.selfInfo.nick };
+      });
+      const [, msgList] = await this.core.eventWrapper.callNormalEventV2(
+        'NodeIKernelMsgService/multiForwardMsgWithComment',
+        'NodeIKernelMsgListener/onMsgInfoListUpdate',
+        [
+          msgInfos,
+          srcPeer,
+          destPeer,
+          [],
+          new Map(),
+        ],
+        () => true,
+        (msgRecords) => msgRecords.some(
+          msgRecord => msgRecord.peerUid === destPeer.peerUid &&
+            msgRecord.senderUid === this.core.selfInfo.uid
+        )
+      );
+      for (const msg of msgList) {
+        const arkElement = msg.elements.find(ele => ele.arkElement);
+        if (!arkElement) {
+          continue;
+        }
+        const forwardData: { app: string; } = JSON.parse(arkElement.arkElement?.bytesData ?? '');
+        if (forwardData.app !== 'com.tencent.multimsg') {
+          continue;
+        }
+        if (msg.peerUid === destPeer.peerUid && msg.senderUid === this.core.selfInfo.uid) {
+          return msg;
+        }
+      }
+      throw new Error('转发消息超时');
     });
-    const [, msgList] = await this.core.eventWrapper.callNormalEventV2(
-      'NodeIKernelMsgService/multiForwardMsgWithComment',
-      'NodeIKernelMsgListener/onMsgInfoListUpdate',
-      [
-        msgInfos,
-        srcPeer,
-        destPeer,
-        [],
-        new Map(),
-      ],
-      () => true,
-      (msgRecords) => msgRecords.some(
-        msgRecord => msgRecord.peerUid === destPeer.peerUid &&
-          msgRecord.senderUid === this.core.selfInfo.uid
-      )
-    );
-    for (const msg of msgList) {
-      const arkElement = msg.elements.find(ele => ele.arkElement);
-      if (!arkElement) {
-        continue;
-      }
-      const forwardData: { app: string; } = JSON.parse(arkElement.arkElement?.bytesData ?? '');
-      if (forwardData.app !== 'com.tencent.multimsg') {
-        continue;
-      }
-      if (msg.peerUid === destPeer.peerUid && msg.senderUid === this.core.selfInfo.uid) {
-        return msg;
-      }
-    }
-    throw new Error('转发消息超时');
   }
 
   async markAllMsgAsRead () {

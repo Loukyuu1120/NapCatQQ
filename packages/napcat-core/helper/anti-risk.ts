@@ -69,6 +69,8 @@ export class AntiRiskGuard {
   private globalLastSentAt = 0;
   private globalSentTimestamps: number[] = [];
   private lastPruneAt = 0;
+  private globalPausedUntil = 0;
+  private globalPauseReason = '';
 
   constructor (logger: LogWrapper, getOptions: () => AntiRiskOptions | undefined) {
     this.logger = logger;
@@ -232,11 +234,38 @@ export class AntiRiskGuard {
     }
   }
 
+  pauseAll (reason: string, durationMs = 5 * 60 * 1000): void {
+    const until = Date.now() + Math.max(0, durationMs);
+    if (until > this.globalPausedUntil) {
+      this.globalPausedUntil = until;
+      this.globalPauseReason = reason;
+      this.logger.logWarn(`[AntiRisk] 已全局暂停出站发送 ${Math.round(durationMs / 1000)}s，原因: ${reason}`);
+    }
+  }
+
+  resumeAll (): void {
+    if (this.globalPausedUntil > 0) {
+      this.globalPausedUntil = 0;
+      this.globalPauseReason = '';
+      this.logger.log('[AntiRisk] 账号恢复在线，已解除全局发送暂停');
+    }
+  }
+
+  private assertNotGlobalPaused (now: number): void {
+    if (this.globalPausedUntil > now) {
+      const remainingSec = Math.ceil((this.globalPausedUntil - now) / 1000);
+      const reasonSuffix = this.globalPauseReason ? `（${this.globalPauseReason}）` : '';
+      throw new Error(`[AntiRisk] 账号处于全局风控暂停期，剩余 ${remainingSec}s${reasonSuffix}`);
+    }
+  }
+
   async run<T> (peer: Peer, textSummary: string, task: () => Promise<T>): Promise<T> {
     const opts = this.resolveOptions();
     if (!opts.enabled) {
       return await task();
     }
+
+    this.assertNotGlobalPaused(Date.now());
 
     const peerKey = this.getPeerKey(peer);
     const prevQueue = this.peerQueues.get(peerKey) ?? Promise.resolve();
@@ -252,6 +281,7 @@ export class AntiRiskGuard {
 
     try {
       const now = Date.now();
+      this.assertNotGlobalPaused(now);
       this.pruneStaleStates(now);
       const state = this.getOrCreateState(peerKey, now);
 
@@ -274,6 +304,7 @@ export class AntiRiskGuard {
       }
 
       const sendAt = Date.now();
+      this.assertNotGlobalPaused(sendAt);
       this.recordSent(peerKey, state, textSummary, sendAt);
 
       try {
