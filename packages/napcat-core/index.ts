@@ -31,6 +31,7 @@ import { NTEventWrapper } from '@/napcat-core/helper/event';
 import { createSessionProxy } from '@/napcat-core/helper/session-proxy';
 import { KickedOffLineInfo, RawMessage, SelfInfo, SelfStatusInfo } from '@/napcat-core/types';
 import { NapCatConfigLoader, NapcatConfigSchema } from '@/napcat-core/helper/config';
+import { AntiRiskGuard } from '@/napcat-core/helper/anti-risk';
 import os from 'node:os';
 import { NodeIKernelMsgListener, NodeIKernelProfileListener } from '@/napcat-core/listeners';
 import { proxiedListenerOf } from '@/napcat-core/helper/proxy-handler';
@@ -140,6 +141,7 @@ export class NapCatCore {
   selfInfo: SelfInfo;
   util: NodeQQNTWrapperUtil;
   configLoader: NapCatConfigLoader;
+  readonly antiRiskGuard: AntiRiskGuard;
   /** 数据库 passphrase，由 OidbSvcTrpcTcp.0xcde_2 包获取 */
   dbPassphrase: string | undefined;
 
@@ -160,6 +162,7 @@ export class NapCatCore {
     }
     this.util = this.context.wrapper.NodeQQNTWrapperUtil;
     this.configLoader = new NapCatConfigLoader(this, this.context.pathWrapper.configPath, NapcatConfigSchema);
+    this.antiRiskGuard = new AntiRiskGuard(this.context.logger, () => this.configLoader.configData.antiRisk);
     this.apis = {
       FileApi: new NTQQFileApi(this.context, this),
       SystemApi: new NTQQSystemApi(this.context, this),

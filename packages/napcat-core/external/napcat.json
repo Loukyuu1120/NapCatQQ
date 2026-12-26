@@ -5,13 +5,28 @@
   "consoleLogLevel": "info",
   "packetBackend": "auto",
   "packetServer": "",
-  "o3HookMode": 1,
+  "o3HookMode": 0,
+  "autoTimeSync": true,
   "bypass": {
-    "hook": false,
-    "window": false,
-    "module": false,
-    "process": false,
-    "container": false,
-    "js": false
+    "hook": true,
+    "window": true,
+    "module": true,
+    "process": true,
+    "container": true,
+    "js": true
+  },
+  "antiRisk": {
+    "enabled": true,
+    "minIntervalMs": 800,
+    "maxJitterMs": 600,
+    "globalMinIntervalMs": 250,
+    "maxPerMinutePerPeer": 20,
+    "maxPerMinuteGlobal": 60,
+    "duplicateWindowMs": 15000,
+    "duplicateCooldownMs": 3000,
+    "blockDuplicates": false,
+    "circuitBreakerThreshold": 3,
+    "circuitBreakerCooldownMs": 120000,
+    "maxQueueWaitMs": 30000
   }
 }

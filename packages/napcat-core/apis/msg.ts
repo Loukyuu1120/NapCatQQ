@@ -241,6 +241,13 @@ export class NTQQMsgApi {
     return this.context.session.getMsgService().getTempChatInfo(chatType, peerUid);
   }
 
+  private extractTextSummary (msgElements: SendMessageElement[]): string {
+    return msgElements
+      .map(ele => (ele.textElement?.content ?? ''))
+      .filter(Boolean)
+      .join(' ');
+  }
+
   async sendMsg (peer: Peer, msgElements: SendMessageElement[], timeout = 10000) {
     // 唉？！我有个想法
     if (peer.chatType === ChatType.KCHATTYPETEMPC2CFROMGROUP && peer.guildId && peer.guildId !== '') {
@@ -249,30 +256,42 @@ export class NTQQMsgApi {
         await this.PrepareTempChat(peer.peerUid, peer.guildId, member.nick);
       }
     }
-    const msgId = await this.generateMsgUniqueId(peer.chatType);
-    peer.guildId = msgId;
-    const [, msgList] = await this.core.eventWrapper.callNormalEventV2(
-      'NodeIKernelMsgService/sendMsg',
-      'NodeIKernelMsgListener/onMsgInfoListUpdate',
-      [
-        '0',
-        peer,
-        msgElements,
-        new Map(),
-      ],
-      (ret) => ret.result === 0,
-      msgRecords => {
-        for (const msgRecord of msgRecords) {
-          if (msgRecord.guildId === msgId && msgRecord.sendStatus === SendStatusType.KSEND_STATUS_SUCCESS) {
-            return true;
+    const textSummary = this.extractTextSummary(msgElements);
+    return await this.core.antiRiskGuard.run(peer, textSummary, async () => {
+      const msgId = await this.generateMsgUniqueId(peer.chatType);
+      const sendPeer: Peer = { ...peer, guildId: msgId };
+      let sendFailed = false;
+      const [, msgList] = await this.core.eventWrapper.callNormalEventV2(
+        'NodeIKernelMsgService/sendMsg',
+        'NodeIKernelMsgListener/onMsgInfoListUpdate',
+        [
+          '0',
+          sendPeer,
+          msgElements,
+          new Map(),
+        ],
+        (ret) => ret.result === 0,
+        msgRecords => {
+          for (const msgRecord of msgRecords) {
+            if (msgRecord.guildId !== msgId) continue;
+            if (msgRecord.sendStatus === SendStatusType.KSEND_STATUS_SUCCESS) {
+              return true;
+            }
+            if (msgRecord.sendStatus === SendStatusType.KSEND_STATUS_FAILED) {
+              sendFailed = true;
+              return true;
+            }
           }
-        }
-        return false;
-      },
-      1,
-      timeout
-    );
-    return msgList.find(msgRecord => msgRecord.guildId === msgId);
+          return false;
+        },
+        1,
+        timeout
+      );
+      if (sendFailed) {
+        throw new Error('消息发送失败（可能触发风控或被拦截）');
+      }
+      return msgList.find(msgRecord => msgRecord.guildId === msgId);
+    });
   }
 
   async generateMsgUniqueId (chatType: number) {

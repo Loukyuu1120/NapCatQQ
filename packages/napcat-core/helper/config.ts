@@ -17,6 +17,23 @@ export const BypassOptionsSchema = Type.Object({
   js: Type.Boolean({ default: true }),
 });
 
+export const AntiRiskConfigSchema = Type.Object({
+  enabled: Type.Boolean({ default: true }),
+  minIntervalMs: Type.Number({ default: 800 }),
+  maxJitterMs: Type.Number({ default: 600 }),
+  globalMinIntervalMs: Type.Number({ default: 250 }),
+  maxPerMinutePerPeer: Type.Number({ default: 20 }),
+  maxPerMinuteGlobal: Type.Number({ default: 60 }),
+  duplicateWindowMs: Type.Number({ default: 15000 }),
+  duplicateCooldownMs: Type.Number({ default: 3000 }),
+  blockDuplicates: Type.Boolean({ default: false }),
+  circuitBreakerThreshold: Type.Number({ default: 3 }),
+  circuitBreakerCooldownMs: Type.Number({ default: 120000 }),
+  maxQueueWaitMs: Type.Number({ default: 30000 }),
+});
+
+export type AntiRiskConfig = Static<typeof AntiRiskConfigSchema>;
+
 export const NapcatConfigSchema = Type.Object({
   fileLog: Type.Boolean({ default: false }),
   consoleLog: Type.Boolean({ default: true }),
@@ -27,6 +44,7 @@ export const NapcatConfigSchema = Type.Object({
   o3HookMode: Type.Number({ default: 0 }),
   autoTimeSync: Type.Boolean({ default: true }),
   bypass: Type.Optional(BypassOptionsSchema),
+  antiRisk: Type.Optional(AntiRiskConfigSchema),
 });
 
 export type NapcatConfig = Static<typeof NapcatConfigSchema>;

@@ -418,17 +418,15 @@ export class SendMsgBase extends OneBotAction<SendMsgPayload, ReturnDataType> {
           ).map(e => [e]);
 
           const AllElement: SendMessageElement[][] = [MixElement, ...SingleElement].filter(e => e !== undefined && e.length !== 0);
-          const MsgNodeList: Promise<RawMessage | undefined>[] = [];
           for (const sendElementsSplitElement of AllElement) {
-            MsgNodeList.push(this.obContext.apis.MsgApi.sendMsgWithOb11UniqueId(selfPeer, sendElementsSplitElement, []).catch(() => undefined));
-          }
-          (await Promise.allSettled(MsgNodeList)).map((result) => {
-            if (result.status === 'fulfilled' && result.value) {
-              nodeMsgIds.push(result.value.msgId);
-              MessageUnique.createUniqueMsgId(selfPeer, result.value.msgId);
+            const sentMsg = await this.obContext.apis.MsgApi
+              .sendMsgWithOb11UniqueId(selfPeer, sendElementsSplitElement, [])
+              .catch(() => undefined);
+            if (sentMsg) {
+              nodeMsgIds.push(sentMsg.msgId);
+              MessageUnique.createUniqueMsgId(selfPeer, sentMsg.msgId);
             }
-            return result;
-          });
+          }
         } catch (e: unknown) {
           this.core.context.logger.logDebug('生成转发消息节点失败', (e as Error).stack);
         }
