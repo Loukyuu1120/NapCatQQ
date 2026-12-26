@@ -3,6 +3,7 @@ name: Build Anti-Risk Docker Image
 on:
   push:
     branches:
+      - main
       - feat/latest-anti-risk
   workflow_dispatch:
     inputs:
